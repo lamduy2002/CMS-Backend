@@ -1,5 +1,5 @@
 import { Router } from "express";
-import db from "../db.js";
+import pool from "../db.js";
 import { requireAuth } from "../middleware/auth.js";
 
 const router = Router();
@@ -20,7 +20,7 @@ const selectAll = `
 `;
 
 // GET /api/posts?status=published&category=tech&search=hello
-router.get("/", (req, res) => {
+router.get("/", async (req, res) => {
   const { status, category, search } = req.query;
   let query = selectAll + " WHERE 1=1";
   const params = [];
@@ -39,59 +39,56 @@ router.get("/", (req, res) => {
   }
   query += " ORDER BY posts.created_at DESC";
 
-  const posts = db.prepare(query).all(...params);
+  const [posts] = await pool.query(query, params);
   res.json(posts);
 });
 
-router.get("/:id", (req, res) => {
-  const post = db.prepare(selectAll + " WHERE posts.id = ?").get(req.params.id);
-  if (!post) return res.status(404).json({ error: "Post not found" });
-  res.json(post);
+router.get("/:id", async (req, res) => {
+  const [rows] = await pool.query(selectAll + " WHERE posts.id = ?", [req.params.id]);
+  if (!rows[0]) return res.status(404).json({ error: "Post not found" });
+  res.json(rows[0]);
 });
 
-router.post("/", requireAuth, (req, res) => {
+router.post("/", requireAuth, async (req, res) => {
   const { title, content, status, category_id } = req.body;
   if (!title) return res.status(400).json({ error: "Title is required" });
 
   const slug = slugify(title) + "-" + Date.now().toString(36);
-  const result = db
-    .prepare(
-      `INSERT INTO posts (title, slug, content, status, category_id, author_id)
-       VALUES (?, ?, ?, ?, ?, ?)`
-    )
-    .run(title, slug, content || "", status || "draft", category_id || null, req.user.id);
+  const [result] = await pool.query(
+    `INSERT INTO posts (title, slug, content, status, category_id, author_id)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [title, slug, content || "", status || "draft", category_id || null, req.user.id]
+  );
 
-  const post = db.prepare(selectAll + " WHERE posts.id = ?").get(result.lastInsertRowid);
-  res.status(201).json(post);
+  const [rows] = await pool.query(selectAll + " WHERE posts.id = ?", [result.insertId]);
+  res.status(201).json(rows[0]);
 });
 
-router.put("/:id", requireAuth, (req, res) => {
-  const existing = db.prepare("SELECT * FROM posts WHERE id = ?").get(req.params.id);
+router.put("/:id", requireAuth, async (req, res) => {
+  const [existingRows] = await pool.query("SELECT * FROM posts WHERE id = ?", [
+    req.params.id,
+  ]);
+  const existing = existingRows[0];
   if (!existing) return res.status(404).json({ error: "Post not found" });
 
   const { title, content, status, category_id } = req.body;
-  db.prepare(
-    `UPDATE posts SET
-      title = ?,
-      content = ?,
-      status = ?,
-      category_id = ?,
-      updated_at = datetime('now')
-     WHERE id = ?`
-  ).run(
-    title ?? existing.title,
-    content ?? existing.content,
-    status ?? existing.status,
-    category_id ?? existing.category_id,
-    req.params.id
+  await pool.query(
+    `UPDATE posts SET title = ?, content = ?, status = ?, category_id = ? WHERE id = ?`,
+    [
+      title ?? existing.title,
+      content ?? existing.content,
+      status ?? existing.status,
+      category_id ?? existing.category_id,
+      req.params.id,
+    ]
   );
 
-  const post = db.prepare(selectAll + " WHERE posts.id = ?").get(req.params.id);
-  res.json(post);
+  const [rows] = await pool.query(selectAll + " WHERE posts.id = ?", [req.params.id]);
+  res.json(rows[0]);
 });
 
-router.delete("/:id", requireAuth, (req, res) => {
-  db.prepare("DELETE FROM posts WHERE id = ?").run(req.params.id);
+router.delete("/:id", requireAuth, async (req, res) => {
+  await pool.query("DELETE FROM posts WHERE id = ?", [req.params.id]);
   res.status(204).end();
 });
 

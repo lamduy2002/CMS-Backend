@@ -1,13 +1,12 @@
+import "dotenv/config";
+
 import express from "express";
 import cors from "cors";
 import morgan from "morgan";
-import dotenv from "dotenv";
 
 import authRoutes from "./routes/auth.js";
 import postsRoutes from "./routes/posts.js";
 import categoriesRoutes from "./routes/categories.js";
-
-dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 4000;
